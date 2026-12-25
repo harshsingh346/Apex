@@ -298,14 +298,14 @@ export class CityIBLSystem {
       return params;
     }
 
-    // Dynamic City HDR Probe: re-bake only on meaningful state change
+    // Dynamic City HDR Probe: re-bake only on meaningful state change to avoid periodic cubemap hitches
     const hourDiff = Math.abs(env.timeOfDay - this.lastBakedHour);
     const wrappedDiff = Math.min(hourDiff, 24 - hourDiff);
     const needsBake =
       force ||
       this.lastBakedMode !== 'city' ||
       this.lastBakedWeather !== weather ||
-      wrappedDiff >= 0.12;
+      wrappedDiff >= 0.45;
 
     if (needsBake) {
       this.sunDirVec.set(env.sunPosition.x, env.sunPosition.y, env.sunPosition.z).normalize();

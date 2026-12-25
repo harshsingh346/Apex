@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+import { LogOut } from 'lucide-react';
 import { HudSnapshot } from '../game/types';
 import { formatTimeMs } from '../game/storage';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -101,10 +103,80 @@ export function PauseModal({
           </button>
           <button
             type="button"
+            data-testid="pause-leave-race-button"
             onClick={onTitle}
-            className="font-display w-full py-2.5 text-xs font-semibold uppercase tracking-wider text-slate-300 hover:text-white rounded-sm cursor-pointer"
+            className="font-display w-full py-2.5 text-xs font-semibold uppercase tracking-wider inline-flex items-center justify-center gap-2 bg-red-500/12 hover:bg-red-500/22 border border-red-400/40 text-red-300 hover:text-red-200 rounded-sm transition-colors cursor-pointer"
           >
-            Return to Title
+            <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Leave Race</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface LeaveRaceModalProps {
+  isMultiplayer: boolean;
+  onCancel: () => void;
+  onConfirmLeave: () => void;
+}
+
+export function LeaveRaceModal({
+  isMultiplayer,
+  onCancel,
+  onConfirmLeave,
+}: LeaveRaceModalProps) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        onCancel();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onCancel]);
+
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center safe-pad-screen"
+      style={{ backgroundColor: 'rgba(6, 9, 15, 0.72)' }}
+      onClick={onCancel}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Leave Race"
+        className="w-full max-w-sm rounded-sm p-5 sm:p-6 text-slate-100"
+        style={{ backgroundColor: 'rgba(11, 16, 24, 0.96)', border: '1px solid rgba(148, 163, 184, 0.28)' }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="font-display text-xl sm:text-2xl font-bold uppercase tracking-wider text-white">
+          Leave Race?
+        </h2>
+        <p className="mt-2 text-xs sm:text-sm text-slate-300 leading-relaxed">
+          {isMultiplayer
+            ? 'You will disconnect from this multiplayer room and return to the starting screen.'
+            : 'Your current race progress will be lost and you will return to the starting screen.'}
+        </p>
+
+        <div className="mt-5 flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="font-display flex-1 py-2.5 text-xs font-bold uppercase tracking-wider bg-white/10 text-white hover:bg-white/18 rounded-sm transition-colors cursor-pointer"
+          >
+            Keep Racing
+          </button>
+          <button
+            type="button"
+            data-testid="confirm-leave-race-button"
+            onClick={onConfirmLeave}
+            className="font-display flex-1 py-2.5 text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 bg-red-600 text-white hover:bg-red-500 rounded-sm transition-colors cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Leave Race</span>
           </button>
         </div>
       </div>

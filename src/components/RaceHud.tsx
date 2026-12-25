@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Gamepad2,
+  LogOut,
   Pause,
   RotateCcw,
   Volume2,
@@ -29,6 +30,7 @@ interface RaceHudProps {
   onRespawn: () => void;
   onToggleMute: () => void;
   onPause: () => void;
+  onLeaveRace: () => void;
   onCycleWeather: () => void;
   onTouchInput: (partial: Partial<InputState>) => void;
 }
@@ -49,29 +51,37 @@ export function RaceHud({
   onRespawn,
   onToggleMute,
   onPause,
+  onLeaveRace,
   onCycleWeather,
   onTouchInput,
 }: RaceHudProps) {
   const pointersRef = useRef<TouchPointerState>(new Map());
+  const onTouchInputRef = useRef(onTouchInput);
+  onTouchInputRef.current = onTouchInput;
   const [pressedKeys, setPressedKeys] = useState<Set<TouchButtonKey>>(() => new Set());
 
-  const syncPointers = useCallback(
-    (nextState: InputState) => {
-      onTouchInput(nextState);
-      setPressedKeys(new Set(pointersRef.current.values()));
-    },
-    [onTouchInput]
-  );
+  const syncPointers = useCallback((nextState: InputState) => {
+    onTouchInputRef.current(nextState);
+    setPressedKeys((prev) => {
+      const nextValues = new Set(pointersRef.current.values());
+      if (prev.size === nextValues.size) {
+        let same = true;
+        for (const k of nextValues) {
+          if (!prev.has(k)) {
+            same = false;
+            break;
+          }
+        }
+        if (same) return prev;
+      }
+      return nextValues;
+    });
+  }, []);
 
   const handlePress = useCallback(
     (key: TouchButtonKey) => (e: React.PointerEvent<HTMLButtonElement>) => {
       e.preventDefault();
       e.stopPropagation();
-      try {
-        e.currentTarget.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore if pointer capture is unavailable
-      }
       const next = setTouchPointer(pointersRef.current, e.pointerId, key);
       syncPointers(next);
     },
@@ -82,32 +92,47 @@ export function RaceHud({
     (e: React.PointerEvent<HTMLButtonElement>) => {
       e.preventDefault();
       e.stopPropagation();
+      if (!pointersRef.current.has(e.pointerId)) return;
       const next = releaseTouchPointer(pointersRef.current, e.pointerId);
       syncPointers(next);
     },
     [syncPointers]
   );
 
-  // Clear stuck touch inputs whenever buttons are hidden, window blurs, or component unmounts
+  // Release any pointer lifted outside its button, and clear on blur / visibility / hide / unmount ONLY
   useEffect(() => {
+    const onGlobalRelease = (e: PointerEvent) => {
+      if (!pointersRef.current.has(e.pointerId)) return;
+      const next = releaseTouchPointer(pointersRef.current, e.pointerId);
+      syncPointers(next);
+    };
     const clearAll = () => {
       if (pointersRef.current.size === 0) return;
-      const cleared = clearTouchPointers(pointersRef.current);
-      syncPointers(cleared);
+      syncPointers(clearTouchPointers(pointersRef.current));
     };
     if (!touchButtonsEnabled) {
       clearAll();
     }
+    window.addEventListener('pointerup', onGlobalRelease, true);
+    window.addEventListener('pointercancel', onGlobalRelease, true);
     window.addEventListener('blur', clearAll);
     document.addEventListener('visibilitychange', clearAll);
     return () => {
+      window.removeEventListener('pointerup', onGlobalRelease, true);
+      window.removeEventListener('pointercancel', onGlobalRelease, true);
       window.removeEventListener('blur', clearAll);
       document.removeEventListener('visibilitychange', clearAll);
+    };
+  }, [touchButtonsEnabled, syncPointers]);
+
+  // Clear stuck inputs only when RaceHud truly unmounts
+  useEffect(() => {
+    return () => {
       if (pointersRef.current.size > 0) {
-        onTouchInput(clearTouchPointers(pointersRef.current));
+        onTouchInputRef.current(clearTouchPointers(pointersRef.current));
       }
     };
-  }, [touchButtonsEnabled, syncPointers, onTouchInput]);
+  }, []);
 
   const mapGeom = useMemo(() => {
     const pad = 26;
@@ -339,6 +364,23 @@ export function RaceHud({
           >
             <Pause className="w-4 h-4" />
           </button>
+
+          <button
+            type="button"
+            data-testid="hud-leave-race-button"
+            tabIndex={-1}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onLeaveRace();
+            }}
+            aria-label="Leave race"
+            title="Leave Race"
+            className="hidden sm:flex items-center justify-center gap-1.5 h-9 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-red-300 hover:text-red-200 rounded-sm cursor-pointer transition-colors"
+            style={{ backgroundColor: 'rgba(24, 12, 16, 0.86)', border: '1px solid rgba(248, 113, 113, 0.4)' }}
+          >
+            <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="hidden md:inline">Leave</span>
+          </button>
         </div>
       </div>
 
@@ -514,10 +556,9 @@ export function RaceHud({
                   onPointerDown={handlePress('left')}
                   onPointerUp={handleRelease}
                   onPointerCancel={handleRelease}
-                  onLostPointerCapture={handleRelease}
                   onContextMenu={(e) => e.preventDefault()}
                   className={`w-[68px] sm:w-[76px] h-[64px] sm:h-[72px] rounded-sm flex items-center justify-center touch-none select-none cursor-pointer transition-colors ${
-                    pressedKeys.has('left') ? 'bg-amber-500/80 text-slate-950' : 'text-white'
+                    pressedKeys.has('left') ? 'bg-amber-500/90 text-slate-950' : 'text-white'
                   }`}
                   style={{
                     backgroundColor: pressedKeys.has('left') ? undefined : 'rgba(10, 14, 22, 0.8)',
@@ -535,10 +576,9 @@ export function RaceHud({
                   onPointerDown={handlePress('right')}
                   onPointerUp={handleRelease}
                   onPointerCancel={handleRelease}
-                  onLostPointerCapture={handleRelease}
                   onContextMenu={(e) => e.preventDefault()}
                   className={`w-[68px] sm:w-[76px] h-[64px] sm:h-[72px] rounded-sm flex items-center justify-center touch-none select-none cursor-pointer transition-colors ${
-                    pressedKeys.has('right') ? 'bg-amber-500/80 text-slate-950' : 'text-white'
+                    pressedKeys.has('right') ? 'bg-amber-500/90 text-slate-950' : 'text-white'
                   }`}
                   style={{
                     backgroundColor: pressedKeys.has('right') ? undefined : 'rgba(10, 14, 22, 0.8)',
@@ -612,7 +652,6 @@ export function RaceHud({
                       onPointerDown={handlePress('handbrake')}
                       onPointerUp={handleRelease}
                       onPointerCancel={handleRelease}
-                      onLostPointerCapture={handleRelease}
                       onContextMenu={(e) => e.preventDefault()}
                       className={`w-[54px] sm:w-[62px] h-[38px] sm:h-[42px] rounded-sm font-display text-[11px] font-bold uppercase tracking-wider touch-none select-none cursor-pointer transition-colors ${
                         pressedKeys.has('handbrake') ? 'bg-slate-200 text-slate-950' : 'text-slate-200'
@@ -631,7 +670,6 @@ export function RaceHud({
                       onPointerDown={handlePress('boost')}
                       onPointerUp={handleRelease}
                       onPointerCancel={handleRelease}
-                      onLostPointerCapture={handleRelease}
                       onContextMenu={(e) => e.preventDefault()}
                       className={`w-[54px] sm:w-[62px] h-[38px] sm:h-[42px] rounded-sm font-display text-[11px] font-bold uppercase tracking-wider touch-none select-none cursor-pointer transition-colors ${
                         pressedKeys.has('boost') ? 'bg-cyan-400 text-slate-950' : 'text-cyan-300'
@@ -651,7 +689,6 @@ export function RaceHud({
                     onPointerDown={handlePress('brake')}
                     onPointerUp={handleRelease}
                     onPointerCancel={handleRelease}
-                    onLostPointerCapture={handleRelease}
                     onContextMenu={(e) => e.preventDefault()}
                     className={`w-full h-[46px] sm:h-[52px] rounded-sm font-display text-xs font-bold uppercase tracking-wider touch-none select-none cursor-pointer transition-colors ${
                       pressedKeys.has('brake') ? 'bg-red-500 text-white' : 'text-red-300'
@@ -671,11 +708,10 @@ export function RaceHud({
                   onPointerDown={handlePress('gas')}
                   onPointerUp={handleRelease}
                   onPointerCancel={handleRelease}
-                  onLostPointerCapture={handleRelease}
                   onContextMenu={(e) => e.preventDefault()}
                   className={`w-[68px] sm:w-[76px] h-[90px] sm:h-[100px] rounded-sm font-display text-sm font-bold uppercase tracking-wider touch-none select-none cursor-pointer transition-colors ${
                     pressedKeys.has('gas')
-                      ? 'bg-amber-300 text-slate-950 scale-[0.97]'
+                      ? 'bg-amber-300 text-slate-950'
                       : 'bg-amber-500 text-slate-950'
                   }`}
                   style={{ border: '1px solid rgba(251, 191, 36, 0.8)' }}

@@ -103,18 +103,20 @@ export class PlanarReflectionSystem {
     height: number,
     waterNormalMap: THREE.Texture,
     planeY = 0.04,
-    isSoftwareGl = false
+    isSoftwareGl = false,
+    isMobile = false
   ) {
     this.planeY = planeY;
     this.clipPlane.set(new THREE.Vector3(0, 1, 0), -(planeY + 0.01));
 
-    const rtW = Math.max(1, Math.floor(width * (isSoftwareGl ? 0.5 : 0.6)));
-    const rtH = Math.max(1, Math.floor(height * (isSoftwareGl ? 0.5 : 0.6)));
+    const scale = isSoftwareGl ? 0.45 : isMobile ? 0.34 : 0.45;
+    const rtW = Math.max(1, Math.floor(width * scale));
+    const rtH = Math.max(1, Math.floor(height * scale));
     this.renderTarget = new THREE.WebGLRenderTarget(rtW, rtH, {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       format: THREE.RGBAFormat,
-      type: isSoftwareGl ? THREE.UnsignedByteType : THREE.HalfFloatType,
+      type: isSoftwareGl || isMobile ? THREE.UnsignedByteType : THREE.HalfFloatType,
       depthBuffer: true,
     });
 
@@ -205,15 +207,13 @@ export class PlanarReflectionSystem {
             float distScale = uIsWater > 0.5 ? 1.0 : mix(1.35, 0.65, puddleMask);
             vec2 uv = clamp(projUv + ripple * uRippleStrength * distScale, vec2(0.002), vec2(0.998));
 
-            // 5-tap micro-softening on dry/rougher asphalt keeps reflections natural
+            // 3-tap micro-softening on dry/rougher asphalt keeps reflections natural with low GPU cost
             vec3 refl = texture2D(tReflection, uv).rgb;
             if (uIsWater < 0.5 && puddleMask < 0.85) {
-              vec2 spread = vec2(0.0028, 0.0038) * (1.0 - puddleMask * 0.65);
-              refl = refl * 0.44
-                + texture2D(tReflection, clamp(uv + vec2(spread.x, 0.0), 0.002, 0.998)).rgb * 0.14
-                + texture2D(tReflection, clamp(uv - vec2(spread.x, 0.0), 0.002, 0.998)).rgb * 0.14
-                + texture2D(tReflection, clamp(uv + vec2(0.0, spread.y), 0.002, 0.998)).rgb * 0.14
-                + texture2D(tReflection, clamp(uv - vec2(0.0, spread.y), 0.002, 0.998)).rgb * 0.14;
+              vec2 spread = vec2(0.003, 0.004) * (1.0 - puddleMask * 0.65);
+              refl = refl * 0.52
+                + texture2D(tReflection, clamp(uv + spread, 0.002, 0.998)).rgb * 0.24
+                + texture2D(tReflection, clamp(uv - spread, 0.002, 0.998)).rgb * 0.24;
             }
 
             // Schlick Fresnel grazing-angle falloff so top-down road stays dark & textured
@@ -236,8 +236,8 @@ export class PlanarReflectionSystem {
     this.waterMaterial = makeShader(true);
   }
 
-  public setSize(width: number, height: number, isSoftwareGl = false): void {
-    const scale = isSoftwareGl ? 0.5 : 0.6;
+  public setSize(width: number, height: number, isSoftwareGl = false, isMobile = false): void {
+    const scale = isSoftwareGl ? 0.45 : isMobile ? 0.34 : 0.45;
     this.renderTarget.setSize(
       Math.max(1, Math.floor(width * scale)),
       Math.max(1, Math.floor(height * scale))

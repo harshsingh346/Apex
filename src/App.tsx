@@ -26,7 +26,7 @@ import { TitleScreen } from './components/TitleScreen';
 import { GarageModal } from './components/GarageModal';
 import { MultiplayerPanel } from './components/MultiplayerPanel';
 import { RaceHud } from './components/RaceHud';
-import { PauseModal, ResultsModal } from './components/StatusModal';
+import { LeaveRaceModal, PauseModal, ResultsModal } from './components/StatusModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
 const WEATHER_ORDER: WeatherType[] = ['clear', 'overcast', 'rain', 'fog'];
@@ -85,6 +85,7 @@ export default function App() {
     return detectDefaultTouchButtons(coarse, navigator.maxTouchPoints ?? 0, window.innerWidth);
   });
   const [hud, setHud] = useState<HudSnapshot | null>(null);
+  const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
 
   // Multiplayer client state
   const [wsConnected, setWsConnected] = useState(false);
@@ -96,6 +97,8 @@ export default function App() {
   const saveRef = useRef<SavedProgress>(save);
   const modeRef = useRef<GameMode>(selectedMode);
   const playerIdRef = useRef<string | null>(null);
+  const confirmLeaveRef = useRef<boolean>(confirmLeaveOpen);
+  confirmLeaveRef.current = confirmLeaveOpen;
 
   screenRef.current = screen;
   saveRef.current = save;
@@ -164,6 +167,12 @@ export default function App() {
           engineRef.current?.setScreen('results');
         },
         onPauseRequest: () => {
+          if (confirmLeaveRef.current) {
+            setConfirmLeaveOpen(false);
+            setScreen('playing');
+            engineRef.current?.setScreen('playing');
+            return;
+          }
           if (screenRef.current === 'playing') {
             setScreen('paused');
             engineRef.current?.setScreen('paused');
@@ -301,6 +310,7 @@ export default function App() {
   const handleStartSolo = useCallback(
     (mode?: GameMode) => {
       const targetMode = mode ?? selectedMode;
+      setConfirmLeaveOpen(false);
       setSelectedMode(targetMode);
       const engine = engineRef.current;
       if (engine) {
@@ -485,6 +495,10 @@ export default function App() {
     [persistSave]
   );
 
+  const handleTouchInput = useCallback((partial: Partial<import('./game/types').InputState>) => {
+    engineRef.current?.setTouchInput(partial);
+  }, []);
+
   const handleOpenGarage = useCallback(() => {
     engineRef.current?.setScreen('garage');
     setScreen('garage');
@@ -497,6 +511,7 @@ export default function App() {
   }, []);
 
   const handleReturnTitle = useCallback(() => {
+    setConfirmLeaveOpen(false);
     if (room) {
       sendWs({ type: 'room:leave' });
       setRoom(null);
@@ -505,6 +520,20 @@ export default function App() {
     engineRef.current?.setScreen('title');
     setScreen('title');
   }, [room, selectedMode, sendWs]);
+
+  const handleRequestLeaveRace = useCallback(() => {
+    if (screenRef.current === 'playing') {
+      engineRef.current?.setScreen('paused');
+    }
+    setConfirmLeaveOpen(true);
+  }, []);
+
+  const handleCancelLeaveRace = useCallback(() => {
+    setConfirmLeaveOpen(false);
+    if (screenRef.current === 'playing') {
+      engineRef.current?.setScreen('playing');
+    }
+  }, []);
 
   const handlePlayAgain = useCallback(() => {
     if (selectedMode === 'multiplayer' && room) {
@@ -663,12 +692,13 @@ export default function App() {
               engineRef.current?.setScreen('paused');
             }
           }}
+          onLeaveRace={handleRequestLeaveRace}
           onCycleWeather={handleCycleWeather}
-          onTouchInput={(partial) => engineRef.current?.setTouchInput(partial)}
+          onTouchInput={handleTouchInput}
         />
       )}
 
-      {screen === 'paused' && hud && (
+      {screen === 'paused' && hud && !confirmLeaveOpen && (
         <PauseModal
           hud={hud}
           touchButtonsEnabled={touchButtonsEnabled}
@@ -680,6 +710,14 @@ export default function App() {
           onRestart={() => handleStartSolo(selectedMode)}
           onGarage={handleOpenGarage}
           onTitle={handleReturnTitle}
+        />
+      )}
+
+      {confirmLeaveOpen && (
+        <LeaveRaceModal
+          isMultiplayer={selectedMode === 'multiplayer'}
+          onCancel={handleCancelLeaveRace}
+          onConfirmLeave={handleReturnTitle}
         />
       )}
 

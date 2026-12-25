@@ -288,6 +288,10 @@ export class ApexMetroEngine {
   private lastTimestamp = 0;
   private hudEmitAccum = 0;
   private netEmitAccum = 0;
+  private frameCounter = 0;
+  private isMobileGpu = false;
+  private lastSyncedAoFactor = -1;
+  private lastAppliedFov = -1;
   private disposed = false;
   private resizeObserver: ResizeObserver;
 
@@ -306,22 +310,29 @@ export class ApexMetroEngine {
     this.audio.setMuted(muted);
 
     this.isSoftwareGl = detectSoftwareWebGL();
+    this.isMobileGpu =
+      !this.isSoftwareGl &&
+      (window.matchMedia?.('(pointer: coarse)').matches === true ||
+        ((navigator.maxTouchPoints ?? 0) > 0 && window.innerWidth <= 1024));
     this.track = getCityTrack();
 
     const width = Math.max(1, container.clientWidth || window.innerWidth);
     const height = Math.max(1, container.clientHeight || window.innerHeight);
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
+      antialias: !this.isSoftwareGl && !this.isMobileGpu,
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.1;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    const maxDpr = this.isSoftwareGl ? 1 : this.isMobileGpu ? 1.25 : 1.5;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = this.isMobileGpu ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.domElement.setAttribute('data-testid', 'race-canvas');
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
@@ -338,18 +349,19 @@ export class ApexMetroEngine {
 
     this.camera = new THREE.PerspectiveCamera(62, width / height, 0.35, 950);
 
-    // True 16-bit Half-Float Linear HDR Bloom pipeline (preserves luminance > 1.0)
+    // Linear HDR Bloom pipeline (disable FP16 MSAA resolve blit for smooth frame rates across mobile & desktop)
     const hdrType = this.renderer.capabilities.isWebGL2
       ? THREE.HalfFloatType
       : THREE.UnsignedByteType;
     this.composerTarget = new THREE.WebGLRenderTarget(width, height, {
       type: hdrType,
-      samples: !this.isSoftwareGl && this.renderer.capabilities.isWebGL2 ? 4 : 0,
+      samples: 0,
     });
     this.composer = new EffectComposer(this.renderer, this.composerTarget);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
+    const bloomScale = this.isMobileGpu ? 0.35 : 0.45;
     this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(Math.max(1, Math.floor(width * 0.5)), Math.max(1, Math.floor(height * 0.5))),
+      new THREE.Vector2(Math.max(1, Math.floor(width * bloomScale)), Math.max(1, Math.floor(height * bloomScale))),
       0.26,
       0.3,
       1.22
@@ -413,8 +425,9 @@ export class ApexMetroEngine {
     this.sunLight.position.set(120, 90, 60);
     if (!this.isSoftwareGl) {
       this.sunLight.castShadow = true;
-      this.sunLight.shadow.mapSize.width = 1024;
-      this.sunLight.shadow.mapSize.height = 1024;
+      const shadowSize = this.isMobileGpu ? 512 : 1024;
+      this.sunLight.shadow.mapSize.width = shadowSize;
+      this.sunLight.shadow.mapSize.height = shadowSize;
       const d = 65;
       this.sunLight.shadow.camera.left = -d;
       this.sunLight.shadow.camera.right = d;
@@ -432,8 +445,8 @@ export class ApexMetroEngine {
     this.scene.add(this.hemiLight);
 
     // Procedural PBR textures & real-time planar reflections
-    this.textures = createTexturePack(this.renderer.capabilities.getMaxAnisotropy());
-    this.planar = new PlanarReflectionSystem(width, height, this.textures.waterNormal, 0.04, this.isSoftwareGl);
+    this.textures = createTexturePack(this.isMobileGpu ? 2 : Math.min(4, this.renderer.capabilities.getMaxAnisotropy()));
+    this.planar = new PlanarReflectionSystem(width, height, this.textures.waterNormal, 0.04, this.isSoftwareGl, this.isMobileGpu);
 
     // Build city world, track, rain, and pooled particles
     this.buildWorld();
@@ -1812,7 +1825,10 @@ export class ApexMetroEngine {
     const nightSoften = env.lampFactor > 0.6 ? 1.0 - (env.lampFactor - 0.6) * 0.68 : 1.0;
     const rainSoften = 1.0 - env.rainIntensity * 0.16;
     this.envAoFactor = overcastBoost * nightSoften * rainSoften;
-    this.syncContactShadows();
+    if (Math.abs(this.envAoFactor - this.lastSyncedAoFactor) > 0.005) {
+      this.lastSyncedAoFactor = this.envAoFactor;
+      this.syncContactShadows();
+    }
 
     // Compute world-space horizontal sun vector for subtle chassis AO shift
     const sunDx = this.sunLight.position.x - focusX;
@@ -1824,9 +1840,12 @@ export class ApexMetroEngine {
     const lowSunFactor = Math.max(0, Math.min(1, 1 - sunDy / 145));
     const shadowShift = 0.24 * lowSunFactor;
 
+    const carById = new Map<string, CarState>();
+    for (const c of this.cars) carById.set(c.id, c);
+
     // Update vehicle headlights, taillights, underglow & sun-shifted chassis contact shadow
     for (const [id, rig] of this.carRigs.entries()) {
-      const car = this.cars.find((c) => c.id === id);
+      const car = carById.get(id);
       rig.root.visible = this.screen === 'garage' ? Boolean(car?.isPlayer) : true;
       rig.headlightMat.emissiveIntensity = em.headlight;
       rig.taillightMat.emissiveIntensity = em.taillight;
@@ -2322,7 +2341,10 @@ export class ApexMetroEngine {
     const sy = shakeMag > 0.001 ? (Math.random() - 0.5) * shakeMag : 0;
 
     this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 5, dt);
-    this.camera.updateProjectionMatrix();
+    if (Math.abs(this.camera.fov - this.lastAppliedFov) > 0.01) {
+      this.lastAppliedFov = this.camera.fov;
+      this.camera.updateProjectionMatrix();
+    }
     this.camera.position.set(this.camPos.x + sx, this.camPos.y + sy, this.camPos.z);
     this.camera.lookAt(this.camLook);
   }
@@ -2389,13 +2411,28 @@ export class ApexMetroEngine {
 
   private tick = (): void => {
     if (this.disposed) return;
+    this.frameCounter++;
     const now = performance.now();
     const rawDt = (now - this.lastTimestamp) / 1000;
     this.lastTimestamp = now;
     const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
 
     this.stepSimulation(dt);
-    if (this.planarParams.shouldRender && this.normalViewMode !== 'normals') {
+
+    // Throttle directional shadow map updates to slash GPU shadow pass cost without flicker
+    if (!this.isSoftwareGl) {
+      const shadowStride = this.isMobileGpu ? 3 : 2;
+      if (this.frameCounter === 1 || this.frameCounter % shadowStride === 0) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+    }
+
+    // Update real-time planar reflections every 2nd frame (30Hz on 60fps) to cut draw calls nearly in half
+    const shouldRenderPlanar =
+      this.planarParams.shouldRender &&
+      this.normalViewMode !== 'normals' &&
+      (this.frameCounter === 1 || this.frameCounter % (this.isMobileGpu ? 3 : 2) === 0);
+    if (shouldRenderPlanar) {
       this.planar.render(this.renderer, this.scene, this.camera, [
         this.roadReflMesh,
         this.waterReflMesh,
@@ -2415,7 +2452,7 @@ export class ApexMetroEngine {
     }
 
     this.hudEmitAccum += dt;
-    if (this.hudEmitAccum >= 0.095) {
+    if (this.hudEmitAccum >= 0.1) {
       this.hudEmitAccum = 0;
       this.emitHud();
     }
@@ -2461,10 +2498,12 @@ export class ApexMetroEngine {
     const h = Math.max(1, this.container.clientHeight || window.innerHeight);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.lastAppliedFov = this.camera.fov;
     this.renderer.setSize(w, h);
     this.composer.setSize(w, h);
-    this.bloomPass.setSize(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
-    this.planar.setSize(w, h, this.isSoftwareGl);
+    const bloomScale = this.isMobileGpu ? 0.35 : 0.45;
+    this.bloomPass.setSize(Math.max(1, Math.floor(w * bloomScale)), Math.max(1, Math.floor(h * bloomScale)));
+    this.planar.setSize(w, h, this.isSoftwareGl, this.isMobileGpu);
     this.gpuParticles.setViewportHeight(h, this.renderer.getPixelRatio());
   }
 
