@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111827" />
+      <stop offset="100%" stop-color="#070a10" />
+    </linearGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fbbf24" />
+      <stop offset="100%" stop-color="#d97706" />
+    </linearGradient>
+    <linearGradient id="red" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ef4444" />
+      <stop offset="100%" stop-color="#b91c1c" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#bg)" />
+  <rect x="18" y="18" width="476" height="476" rx="82" fill="none" stroke="rgba(245,158,11,0.28)" stroke-width="6" />
+  <!-- Subtle asphalt speed lines -->
+  <path d="M90 388 L422 388" stroke="rgba(148,163,184,0.2)" stroke-width="6" stroke-linecap="round" />
+  <path d="M126 416 L386 416" stroke="rgba(245,158,11,0.35)" stroke-width="5" stroke-dasharray="28 18" stroke-linecap="round" />
+  <!-- Apex Metro iconic racing slashes -->
+  <path d="M122 352 L248 112 L318 112 L192 352 Z" fill="url(#amber)" />
+  <path d="M242 352 L312 216 L372 216 L302 352 Z" fill="url(#red)" />
+  <!-- Checkered accent bar -->
+  <g transform="translate(332,126)">
+    <rect x="0" y="0" width="22" height="22" fill="#f8fafc" />
+    <rect x="22" y="0" width="22" height="22" fill="#1e293b" />
+    <rect x="44" y="0" width="22" height="22" fill="#f8fafc" />
+    <rect x="0" y="22" width="22" height="22" fill="#1e293b" />
+    <rect x="22" y="22" width="22" height="22" fill="#f8fafc" />
+    <rect x="44" y="22" width="22" height="22" fill="#1e293b" />
+  </g>
+</svg>

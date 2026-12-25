@@ -1,0 +1,6 @@
+{
+  "name": "Apex Metro",
+  "description": "3D city car racing game with realistic driving physics, solo modes, live multiplayer races, vehicle customization, dynamic day-night cycles, and weather conditions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
